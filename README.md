@@ -448,6 +448,14 @@ A hosted batch service is in preparation for teams that need S3/GCS sources, pri
 
 ---
 
+## Contact
+
+Questions, bug reports, security disclosures, or hosted-service / early-access
+enquiries: email **dcm.anonimizer@gmail.com** or open a
+[GitHub issue](https://github.com/Ces107/dcm-anon/issues).
+
+---
+
 ## License
 
 MIT.

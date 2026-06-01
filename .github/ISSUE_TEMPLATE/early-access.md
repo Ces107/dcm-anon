@@ -27,5 +27,5 @@ Skip any field that does not apply.
 <!--
 This issue will be visible publicly. Do not paste real PHI, customer
 names, or anything you would not put in a public LinkedIn post.
-For private correspondence, email plusultra.dev@proton.me directly.
+For private correspondence, email dcm.anonimizer@gmail.com directly.
 -->

@@ -7,4 +7,4 @@ the previous ``importlib.metadata.version`` approach went stale under editable
 installs and silently mislabelled which code produced a compliance manifest.
 """
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
