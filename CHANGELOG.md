@@ -4,6 +4,43 @@ Changelog for dcm-anon. Format follows [Keep a Changelog](https://keepachangelog
 
 ---
 
+## [0.6.1] - 2026-06-01
+
+Patch release. Compliance-citation correctness, independent-verifier test
+coverage, and a contact-email change. No behavioural change to the
+de-identification pipeline; output is byte-for-byte compatible with 0.6.0.
+
+### Fixed
+- **HIPAA Safe-Harbor citation errors in the compliance manifest.** The
+  free-text / quasi-identifier catch-all was mislabelled category `(Q)`
+  (full-face photographs); the catch-all is `(R)` ("any other unique
+  identifying number, characteristic, or code"). Relabelled 11 tags plus the
+  burned-in-pixel finding. `DeviceSerialNumber` was `(N)` (URLs); device
+  identifiers and serial numbers are `(M)`.
+- **Dropped a Recital-26 anonymisation overclaim** from the action-D GDPR
+  clause: a schema-preserving dummy neutralises a field but does NOT render the
+  dataset anonymous (it stays pseudonymous via the salted-hash UID remap).
+  Citation narrowed to GDPR Art. 32(1)(a).
+
+### Changed
+- **Qualified the ENS (RD 311/2022) citation:** the tool evidences op.exp.8
+  (audit log) and mp.info.6 (document cleaning); mp.info.3 (encryption) is NOT
+  implemented and remains the controller's responsibility.
+- **Gated EU AI Act Art. 10 applicability:** new manifest disclosure clarifies
+  that Art. 10 data-governance obligations bind only the provider of a high-risk
+  Annex III system, not anyone who de-identifies.
+- Added a machine-readable citation re-verification date (2026-06-01).
+- **Contact email is now `dcm.anonimizer@gmail.com`** (project author email,
+  SECURITY.md, early-access page).
+
+### Added
+- `tests/test_verify_output.py` (27 tests) covering the metadata-residual path,
+  sequence recursion, pixel-OCR via a fake engine, and the verifier's
+  conclusive/sampled/degraded status logic. `verify_output.py` coverage
+  74% → 91%.
+
+---
+
 ## [0.6.0] - 2026-05-29
 
 Major release. Inverts the de-identification model to deny-by-default, writes
@@ -225,7 +262,7 @@ No change to: PS3.15 tag table (143 entries), JSON manifest schema (v1.2), CLI s
 ### Changed
 
 - `LICENSE` copyright line now names the author (was blank).
-- `SECURITY.md` adds explicit contact email (`plusultra.dev@proton.me`) and
+- `SECURITY.md` adds explicit contact email (`dcm.anonimizer@gmail.com`) and
   uses singular first-person voice for a solo-author project.
 - README "What we do NOT do" section renamed to "Limitations (what this
   tool does NOT do)".

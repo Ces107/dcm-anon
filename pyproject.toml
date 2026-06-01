@@ -10,7 +10,7 @@ readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 authors = [
-    {name = "César Pereiro García", email = "plusultra.dev@proton.me"},
+    {name = "César Pereiro García", email = "dcm.anonimizer@gmail.com"},
 ]
 keywords = [
     "dicom", "anonymization", "phi", "de-identification", "medical-imaging",

@@ -49,7 +49,7 @@ cohorts while keeping it one-way for anyone without the salt. Consequences:
 
 ## Responsible disclosure
 
-Please report security issues by email to **plusultra.dev@proton.me** with subject
+Please report security issues by email to **dcm.anonimizer@gmail.com** with subject
 `[dcm-anon] security`, or via the GitHub Security Advisories tab on
 `https://github.com/Ces107/dcm-anon`.
 
