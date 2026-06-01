@@ -124,7 +124,15 @@ class TestActionClauses:
         """Dummy substitution is a safeguard (Art. 32), not minimisation."""
         clauses = clauses_for_action("D", "gdpr")
         assert "Art. 32(1)(a)" in clauses[0].citation
-        assert "Recital 26" in clauses[0].citation
+
+    def test_action_d_for_gdpr_drops_recital26_anonymisation_overclaim(self) -> None:
+        """CF-17: the Action.D clause must not claim the dummy renders data
+        'no longer personal data' — that field-level anonymisation overclaim
+        contradicts the tool's PSEUDONYMOUS stance and is the Cegedim trap."""
+        clause = clauses_for_action("D", "gdpr")[0]
+        assert "Recital 26" not in clause.citation
+        assert "no longer personal data" not in clause.summary
+        assert "PSEUDONYMOUS" in clause.summary
 
     def test_unknown_action_raises_key_error(self) -> None:
         with pytest.raises(KeyError):
@@ -455,6 +463,25 @@ class TestBuildManifest:
         assert "2026-08-02" in body
         assert "2027-12-02" in body
         assert "2028-08-02" in body
+
+    def test_eu_ai_act_carries_art10_applicability_gate(
+        self, anonymized_dir: tuple[Path, AuditSummary]
+    ) -> None:
+        """CF-18: Art. 10 binds only the high-risk-system provider; the manifest
+        must not let a reader infer that merely running the tool creates or
+        discharges an Art. 10 duty."""
+        _, summary = anonymized_dir
+        m = build_manifest(summary, "eu-ai-act")
+        labels = [label for label, _ in m.regime_disclosures]
+        assert any("applicability" in label.lower() for label in labels)
+        body = next(
+            body for label, body in m.regime_disclosures
+            if "applicability" in label.lower()
+        )
+        assert "high-risk" in body.lower()
+        assert "Annex III" in body
+        assert "provider" in body.lower()
+        assert "deployer" in body.lower()
 
 
 class TestVerifyManifest:

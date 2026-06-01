@@ -84,7 +84,11 @@ REGIMES: Final[dict[str, RegimeMetadata]] = {
 }
 
 
-# Citations re-verified 2026-05-13 against EUR-Lex, eCFR, and gdpr-info.eu.
+# Citations re-verified 2026-06-01 against EUR-Lex, eCFR, and gdpr-info.eu
+# (see CITATIONS_VERIFIED_ON). The 2026-06-01 pass corrected two HIPAA
+# Safe-Harbor letter errors in verify_output.py (catch-all is (R) not (Q);
+# device serial numbers are (M) not (N)) and qualified the ENS / AI-Act
+# applicability scope; clause text below was re-checked unchanged.
 _ACTION_X_CLAUSES: Final = [
     RegulatoryClause(
         regime=EU_AI_ACT.code,
@@ -112,7 +116,7 @@ _ACTION_X_CLAUSES: Final = [
             "identifying number, characteristic, or code) be 'removed'. "
             "PS3.15 action X implements the removal step for the DICOM "
             "tags that map to these categories (PatientName→A, "
-            "InstitutionAddress→B, StudyDate→C, DeviceSerialNumber→R, etc.)."
+            "InstitutionAddress→B, StudyDate→C, DeviceSerialNumber→M, etc.)."
         ),
         url="https://www.ecfr.gov/current/title-45/section-164.514",
     ),
@@ -256,14 +260,18 @@ _ACTION_D_CLAUSES: Final = [
     ),
     RegulatoryClause(
         regime=GDPR.code,
-        citation="Art. 32(1)(a) + Recital 26",
-        short_title="Technical safeguard: irreversible substitute",
+        citation="Art. 32(1)(a)",
+        short_title="Technical safeguard: schema-preserving substitute",
         summary=(
-            "Art. 32(1)(a) requires appropriate technical safeguards. "
-            "Recital 26's 'means reasonably likely to be used' test: when "
-            "the dummy is sufficiently decoupled from the original value "
-            "and no separately-held lookup permits reversal, the "
-            "substituted data is no longer personal data."
+            "Art. 32(1)(a) requires appropriate technical safeguards. A fixed "
+            "dummy that is decoupled from the original value and carries no "
+            "per-subject information neutralises that field. This does NOT "
+            "render the dataset anonymous: other elements (e.g. salted-hash "
+            "remapped UIDs) remain reversible with the separately-held salt, "
+            "so the output stays PSEUDONYMOUS under Art. 4(5). The earlier "
+            "Recital 26 anonymisation framing is deliberately dropped — "
+            "claiming field-level anonymisation is the exact overclaim CNIL "
+            "SAN-2024-013 (Cegedim) sanctioned."
         ),
         url="https://gdpr-info.eu/art-32-gdpr/",
     ),
@@ -491,13 +499,18 @@ AUTHORITATIVE_GUIDANCE: Final[dict[str, list[GuidanceReference]]] = {
                 "public-sector data controllers (incl. SNS public hospitals) "
                 "handling Category 3 / 'datos de salud' personal data. ENS "
                 "Nivel ALTO requires audit trails, pseudonymisation, and "
-                "documented technical measures; the manifest and signed "
-                "audit log satisfy ENS CAT-ALTA technical security measures "
-                "[op.exp.8 registro de actividad, mp.info.3 cifrado, "
-                "mp.info.6 limpieza de documentos] in combination with the "
-                "controller's organisational measures. This is the relevant "
-                "domestic-law backstop for any AEPD-supervised Spanish "
-                "public hospital deployment."
+                "documented technical measures. The manifest and signed "
+                "audit log directly evidence two ENS CAT-ALTA measures: "
+                "[op.exp.8 registro de actividad] (the tamper-evident audit "
+                "chain) and [mp.info.6 limpieza de documentos] (DICOM tag "
+                "removal / metadata scrubbing). [mp.info.3 cifrado] is NOT "
+                "implemented by this tool — encryption at rest / in transit "
+                "remains the controller's responsibility and must be provided "
+                "by the surrounding storage and transport layer. The tool "
+                "supplies the de-identification and audit evidence; the "
+                "controller supplies encryption and the organisational "
+                "measures. This is the relevant domestic-law backstop for any "
+                "AEPD-supervised Spanish public hospital deployment."
             ),
         ),
     ],
@@ -609,6 +622,33 @@ AI_ACT_DEADLINE_CONTEXT: Final = (
 )
 
 
+# AI Act Art. 10 (data governance) is NOT a free-standing obligation that
+# binds anyone who de-identifies DICOM. It binds the PROVIDER of a high-risk
+# AI system (Annex III) — i.e. the entity that develops/trains such a system
+# and places it on the EU market under its own name. A hospital running a
+# de-id pipeline for research, or a vendor whose downstream system is not
+# high-risk Annex III, is not an Art. 10 addressee. The manifest must not let
+# a reader infer that running this tool creates or discharges an Art. 10
+# duty; it surfaces the gating condition explicitly.
+AI_ACT_APPLICABILITY_NOTE: Final = (
+    "EU AI Act Art. 10 applicability: the data-governance obligations cited "
+    "in this manifest BIND ONLY the provider of a high-risk AI system within "
+    "the meaning of AI Act Art. 6(2) + Annex III (e.g. AI intended as a "
+    "medical device safety component, or otherwise listed in Annex III). If "
+    "your de-identified dataset is NOT used to develop, train, or evaluate "
+    "such a high-risk system — or if you are a deployer rather than the "
+    "provider — Art. 10 does not apply to you, and the Art. 10 citations "
+    "here are offered as voluntary best-practice data-governance evidence "
+    "(and as direct support for the GDPR Art. 5/32 obligations, which apply "
+    "regardless). Confirm your role (provider vs deployer) and your system's "
+    "Annex III classification before relying on Art. 10 as the operative "
+    "regime."
+)
+
+
+CITATIONS_VERIFIED_ON: Final = "2026-06-01"
+
+
 DISCLAIMER: Final = (
     "ENGINEERING ARTIFACT, NOT LEGAL ADVICE. This document is generated by "
     "an open-source tool (dcm-anon). It cites regulatory clauses verbatim "
@@ -617,8 +657,8 @@ DISCLAIMER: Final = (
     "a notified body, and does not relieve the data controller of "
     "independent obligations under the cited regulations. Verify all "
     "citations against the canonical source before submission to any "
-    "regulator or auditor. Citations re-verified 2026-05-13 against "
-    "EUR-Lex, eCFR, and gdpr-info.eu."
+    f"regulator or auditor. Citations re-verified {CITATIONS_VERIFIED_ON} "
+    "against EUR-Lex, eCFR, and gdpr-info.eu."
 )
 
 
@@ -657,7 +697,9 @@ def guidance_for(regime: str) -> list[GuidanceReference]:
 
 
 __all__ = [
+    "AI_ACT_APPLICABILITY_NOTE",
     "AI_ACT_DEADLINE_CONTEXT",
+    "CITATIONS_VERIFIED_ON",
     "DISCLAIMER",
     "EU_AI_ACT",
     "EXPERT_DETERMINATION_DISCLAIMER",

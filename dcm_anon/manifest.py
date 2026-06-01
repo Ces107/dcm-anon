@@ -10,6 +10,7 @@ from typing import Final
 from dcm_anon.actions import Action
 from dcm_anon.audit import AuditSummary, utc_now_iso
 from dcm_anon.regulatory_mapping import (
+    AI_ACT_APPLICABILITY_NOTE,
     AI_ACT_DEADLINE_CONTEXT,
     DISCLAIMER,
     EXPERT_DETERMINATION_DISCLAIMER,
@@ -35,6 +36,7 @@ _REGIME_DISCLOSURES: dict[str, list[tuple[str, str]]] = {
     ],
     "eu-ai-act": [
         ("EU AI Act enforcement context", AI_ACT_DEADLINE_CONTEXT),
+        ("EU AI Act Art. 10 applicability", AI_ACT_APPLICABILITY_NOTE),
     ],
 }
 
