@@ -70,6 +70,18 @@ def build_arg_parser(version: str) -> argparse.ArgumentParser:
                         help="Retain ALL private (odd-group) tags. NOT recommended: "
                              "PS3.15 mandates their removal and vendors store PHI there. "
                              "Default removes every private element.")
+    # Longitudinal date handling. Default removes dates; --date-shift retains the
+    # time axis by moving every date a deterministic per-patient offset instead.
+    parser.add_argument("--date-shift", action="store_true",
+                        help="Shift every date by a deterministic per-patient offset "
+                             "instead of removing it (PS3.15 Retain Modified Dates, "
+                             "113107). Preserves inter-study intervals for longitudinal "
+                             "cohorts. REQUIRES --salt. NOT HIPAA Safe Harbor (which "
+                             "mandates date removal) — use only under a GDPR/pseudonymous "
+                             "regime.")
+    parser.add_argument("--date-shift-max-days", type=int, default=365, metavar="N",
+                        help="Half-width of the per-patient date-shift window in days "
+                             "(offset drawn from [-N, +N]; default 365).")
     # Fail-closed waivers — the tool refuses to certify clean when it detects a
     # channel it cannot clear. Each flag is an explicit, logged acknowledgement.
     parser.add_argument("--allow-burned-in", action="store_true",
@@ -247,6 +259,17 @@ def _run_verify_mode(args: argparse.Namespace) -> int:
 def _validate_anonymize_args(args: argparse.Namespace) -> str | None:
     if args.src is None or args.dst is None:
         return "src and dst are required unless --verify-manifest is used"
+    if args.date_shift and not args.salt:
+        return ("--date-shift requires --salt: the per-patient date offset must be "
+                "deterministic so a patient's studies stay aligned across runs")
+    if args.date_shift and args.date_shift_max_days <= 0:
+        return "--date-shift-max-days must be a positive integer"
+    if args.date_shift and args.manifest_mode == "hipaa":
+        return ("--date-shift retains (shifted) dates, which HIPAA Safe Harbor "
+                "forbids (§164.514(b)(2)(i)(C) requires removing dates more "
+                "specific than the year). Emitting a Safe-Harbor manifest over "
+                "retained dates would be a false compliance claim. Use "
+                "--manifest-mode gdpr, or drop --date-shift for HIPAA output.")
     return None
 
 
@@ -274,6 +297,8 @@ def _run_anonymize_mode(args: argparse.Namespace) -> int:
         allow_sr=args.allow_sr,
         scrub_sr=args.scrub_sr,
         sr_profile=args.sr_profile,
+        date_shift=args.date_shift,
+        date_shift_max_days=args.date_shift_max_days,
         progress_cb=_build_progress_cb(total, quiet=args.quiet),
     )
 
@@ -302,6 +327,7 @@ def _run_anonymize_mode(args: argparse.Namespace) -> int:
                 sample_size=args.verify_output_sample,
                 pixel_ocr=args.verify_output_pixel_ocr,
                 strict_ocr=not args.no_strict_ocr,
+                dates_retained=args.date_shift,
             )
         manifest_obj = build_manifest(
             summary,

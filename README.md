@@ -9,7 +9,9 @@ Deny-by-default DICOM de-identifier (PS3.15 Basic Profile + Structured Report sc
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](pyproject.toml)
 [![Manifest format](https://img.shields.io/badge/manifest_format-v1.2-blueviolet)](dcm_anon/manifest.py)
 
-`dcm-anon` is a **deny-by-default** DICOM de-identifier: it removes every private/vendor tag and blanks any unrecognised person-name by default (not just a fixed allowlist), scrubs the Structured Report content tree, writes the PS3.15 provenance attributes the standard mandates, and **fails closed** — refusing to certify clean the channels a header tool cannot clear (burned-in pixels, recognisable faces in head CT/MR, encapsulated PDF/CDA). Every run emits a verbatim-cited, hash-chained compliance manifest verifiable by an independent post-run scan. It is built around the gap CNIL fined 800,000 EUR for in 2024 — a false anonymisation claim — so it never claims more than it did.
+`dcm-anon` is a **deny-by-default** DICOM de-identifier: it removes every private/vendor tag and blanks any unrecognised person-name by default (not just a fixed allowlist), scrubs the Structured Report content tree, writes the PS3.15 provenance attributes the standard mandates, and **fails closed** — refusing to certify clean the channels a header tool cannot clear (burned-in pixels, recognisable faces in head CT/MR, encapsulated PDF/CDA). Every run emits a verbatim-cited, hash-chained compliance manifest verifiable by an independent post-run scan.
+
+**What this does and does not buy you.** The CNIL/Cegedim €800K decision had two halves: a *technical* de-identification step (which was fine) and an *upstream legal* gap — no Art. 9(2) lawful basis, with the pseudonymisation treated as if it removed that obligation. `dcm-anon` is an engineering tool: it does the technical step correctly and produces the **auditable, machine-verifiable evidence** that it did — which action ran on which tag, under which clause, with an independent residual scan and a tamper-evident hash chain. It does **not** establish your Art. 9(2) lawful basis or write your DPIA; that is the controller's job and no tool can do it for you. What it does is make that division of responsibility explicit in the output (a `pseudonymous`-not-`anonymous` label plus an Art. 9 disclosure) so the legal gap is surfaced, not papered over. If you are looking for software that makes a lawful basis unnecessary, no such software exists — and a tool that claimed to be it would be making exactly the false-assurance error that drew the fine.
 
 > **Self-hostable companion.** [**dcm-anon-vault**](https://github.com/Ces107/dcm-anon-vault) wraps the same engine as a multi-user REST API with persisted SHA-256 audit retention and deterministic UID re-mapping for longitudinal cohort linkage. It ships with a Dockerfile, `docker-compose.yml` and `fly.toml`, so you can deploy it yourself on Fly.io or your own VPS today (see [`docs/deploy.md`](https://github.com/Ces107/dcm-anon-vault/blob/main/docs/deploy.md)). A managed hosted tier with a DPA on file for EU hospital procurement is in preparation — register for [early access](https://ces107.github.io/dcm-anon/#early-access).
 
@@ -98,6 +100,10 @@ dcm-anon /data/study_0001 /data/anon/study_0001
 
 # Deterministic UIDs — same salt + same source = same output every run
 dcm-anon /data/study_0001 /data/anon/study_0001 --salt cohort-A-2024
+
+# Longitudinal cohort: shift dates per-patient instead of removing them
+# (preserves inter-study intervals; requires --salt; GDPR/pseudonymous, NOT Safe Harbor)
+dcm-anon /data/study_0001 /data/anon/study_0001 --salt cohort-A-2024 --date-shift
 
 # Preview without writing files (audit log still emitted)
 dcm-anon /data/study_0001 /data/anon/study_0001 --dry-run
@@ -334,7 +340,14 @@ exit code 3) rather than pretending:
 - **Recognisable faces are not removed.** A head CT/MR/PET reconstructs an
   identifiable face (Schwarz, NEJM 2019); metadata de-identification is
   insufficient. dcm-anon flags and fails closed — deface externally
-  (pydeface / mri_reface), then pass `--accept-face-risk`.
+  (pydeface / mri_reface), then pass `--accept-face-risk`. The gate is
+  genuinely fail-closed: on a face-capable modality (CT/MR/PET/NM) it fires
+  unless there is positive evidence of a **non-cranial** body part (an
+  accent-normalised, multilingual EN/ES/FR/DE/IT/PT match). A head scan with a
+  blank, coded, or non-English description is treated as a face, not waved
+  through — the false negative the previous keyword-only rule allowed. The
+  conservative cost (a bodyless abdominal CT also fails closed) is cleared with
+  `--accept-face-risk`.
 - **Encapsulated PDF/CDA interiors are not cleaned.** The opaque byte stream is
   not inspected; the object is quarantined unless `--allow-encapsulated`.
 - **SR free-text names are best-effort.** `--scrub-sr` redacts regex/blacklist
@@ -344,8 +357,17 @@ exit code 3) rather than pretending:
   reversible by the salt-holder (a secret key, HMAC-keyed); without a salt,
   distinct patients collapse to one pseudonym (cohort separation lost). See
   `SECURITY.md`.
-- **Dates are removed, not shifted.** A consistent per-patient date-shift option
-  (PS3.15 Retain Longitudinal Modified Dates) is not yet implemented.
+- **Dates: removed by default, or shifted with `--date-shift`.** By default
+  every date is removed. For longitudinal cohorts, `--date-shift` (PS3.15 Retain
+  Longitudinal Modified Dates, CID 7050 code 113107) instead moves every date by
+  a single deterministic per-patient offset derived from `--salt`, so a
+  patient's studies stay the same number of days apart while their absolute
+  calendar position is hidden. It **requires `--salt`** (the offset must be
+  reproducible across files and runs) and is **not HIPAA Safe Harbor**, which
+  mandates date removal — use it only under a GDPR/pseudonymous regime. The
+  output's independent verifier is told dates were intentionally retained, so it
+  no longer flags them while still catching every non-date identifier; the
+  provenance code 113107 is written so the choice is auditable.
 - **Tag table is pinned to a DICOM edition.** Tags introduced in a later edition
   are caught only by the deny-by-default identifier-VR sweep, not by name.
 - **No DICOMDIR update, no DICOM network (C-STORE/Q-R), no GUI.** Regenerate the
@@ -359,13 +381,16 @@ exit code 3) rather than pretending:
 pytest tests/ -v --cov=dcm_anon --cov-report=term-missing
 ```
 
-197 tests, coverage ≥80% gated in CI. Suite covers: deny-by-default private +
+217 test functions (run `pytest tests/ -q`; the exact count is enforced against
+this README by `tests/test_version_coherence.py`, so the number cannot silently
+drift). Coverage ≥80% gated in CI. Suite covers: deny-by-default private +
 unknown-PN removal (adversarial leak fixtures), file-meta AE scrub, multi-valued
 UID remap, PS3.15 provenance attributes, fail-closed safety gates (burned-in /
-face / encapsulated / SR), SR content-tree scrubbing, false-green verification
-paths (vacuous pass, dependency failure, dry-run), HMAC UID + per-patient
-pseudonyms, manifest SHA-chain integrity and tamper detection, and the public
-completeness proof.
+multilingual fail-closed face / encapsulated / SR), deterministic per-patient
+date-shift (interval preservation), SR content-tree scrubbing, false-green
+verification paths (vacuous pass, dependency failure, dry-run), HMAC UID +
+per-patient pseudonyms, manifest SHA-chain integrity and tamper detection, and
+the public completeness proof.
 
 ## Completeness proof (run it yourself)
 

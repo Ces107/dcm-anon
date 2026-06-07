@@ -49,6 +49,23 @@ class UIDMapper:
             return None
         return self._hmac_hex(original)[:_PSEUDONYM_HEX_LEN].upper()
 
+    def date_offset_days(self, patient_key: str, max_days: int) -> int:
+        """Deterministic per-patient date shift in ``[-max_days, +max_days]``.
+
+        Derived from HMAC-SHA256(key=salt, msg=patient_key) so the SAME patient
+        gets the SAME offset across every file and every run (the property a
+        longitudinal cohort needs), while remaining unrecoverable without the
+        salt. Requires a salt — a non-deterministic shift would desynchronise a
+        patient's studies and is therefore rejected by the caller.
+        """
+        if not self.salt:
+            raise ValueError("date_offset_days requires a salt (deterministic shift)")
+        if max_days <= 0:
+            raise ValueError(f"date-shift window must be positive (got {max_days})")
+        span = 2 * max_days + 1
+        digest_int = int(self._hmac_hex(patient_key)[:_HEX_BYTES_FOR_UID], 16)
+        return (digest_int % span) - max_days
+
     def size(self) -> int:
         return len(self._mapping)
 

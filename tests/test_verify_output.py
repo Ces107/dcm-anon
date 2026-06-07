@@ -82,6 +82,32 @@ def _write_clean_with_dirty_sequence(path: Path) -> Path:
     return path
 
 
+def _write_shifted_dates_with_dirty_name(path: Path) -> Path:
+    """A retained-dates output: real (shifted) StudyDate present, plus a PHI name
+    that MUST still be caught — date retention must not blind the scan to names."""
+    ds = _base_dataset(path)
+    ds.StudyDate = "20240312"      # intentionally retained (shifted) date
+    ds.PatientName = "DOE^JOHN"    # genuine residual PHI
+    ds.save_as(path, enforce_file_format=True)
+    return path
+
+
+def test_retained_dates_not_flagged_but_names_still_are(tmp_path: Path) -> None:
+    _write_shifted_dates_with_dirty_name(tmp_path / "a.dcm")
+    res = scan_outputs(tmp_path, dates_retained=True)
+    cats = {r.hipaa_category for r in res.residuals}
+    # Shifted dates are intentional under Retain-Modified-Dates: not residuals.
+    assert not any(c.startswith("(C)") for c in cats)
+    # The name is real PHI and independence over names is preserved.
+    assert any(c.startswith("(A)") for c in cats)
+
+
+def test_dates_flagged_by_default(tmp_path: Path) -> None:
+    _write_shifted_dates_with_dirty_name(tmp_path / "a.dcm")
+    res = scan_outputs(tmp_path)  # dates_retained defaults to False
+    assert any(r.hipaa_category.startswith("(C)") for r in res.residuals)
+
+
 class _FakeTesseract:
     """Stand-in for pytesseract: a usable version probe + scripted OCR text."""
 
@@ -141,11 +167,22 @@ def test_value_excerpt_is_truncated(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- #
 # Cleanliness helpers
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("placeholder", ["", " ", "ANON", "anonymous", "19000101", "REMOVED"])
+@pytest.mark.parametrize("placeholder", ["", " ", "ANON", "anon", "19000101", "0"])
 def test_placeholders_are_clean(placeholder: str) -> None:
     clean, excerpt = vo._value_is_clean(placeholder, "PatientName")
     assert clean
     assert excerpt == ""
+
+
+@pytest.mark.parametrize("residual", ["ANONYMOUS", "REMOVED", "Smith^John"])
+def test_freetext_words_are_flagged_not_silently_cleaned(residual: str) -> None:
+    """The accept-set is restricted to the exact placeholders the tool emits.
+    Words it never writes (ANONYMOUS / REMOVED) must be FLAGGED, not waved
+    through by a loose string match — that is the false-green the independent
+    scan exists to prevent."""
+    clean, excerpt = vo._value_is_clean(residual, "PatientName")
+    assert not clean
+    assert excerpt == residual
 
 
 def test_none_value_is_clean() -> None:
