@@ -44,6 +44,30 @@ class TestSafetyGates:
         src = _variant(tmp_path, Modality="MR", StudyDescription="Brain MRI without contrast")
         assert RISK_FACE in _risks(src)
 
+    def test_face_modality_with_blank_description_fails_closed(self, tmp_path: Path) -> None:
+        # The false-negative the old keyword gate let through: a head MR whose
+        # description is empty. With no positive non-cranial evidence the gate
+        # must fail closed.
+        src = _variant(tmp_path, Modality="MR", StudyDescription="",
+                       SeriesDescription="", ProtocolName="", BodyPartExamined="")
+        assert RISK_FACE in _risks(src)
+
+    def test_face_modality_with_coded_protocol_fails_closed(self, tmp_path: Path) -> None:
+        src = _variant(tmp_path, Modality="CT", StudyDescription="",
+                       SeriesDescription="", ProtocolName="PROT-4471", BodyPartExamined="")
+        assert RISK_FACE in _risks(src)
+
+    def test_spanish_cranial_description_triggers_face_risk(self, tmp_path: Path) -> None:
+        # Accent-stripped multilingual match: "Cráneo" / "Cerebro" must fire.
+        src = _variant(tmp_path, Modality="MR", StudyDescription="",
+                       SeriesDescription="RM de cráneo y cerebro", BodyPartExamined="")
+        assert RISK_FACE in _risks(src)
+
+    def test_non_cranial_bodypart_clears_face_gate(self, tmp_path: Path) -> None:
+        src = _variant(tmp_path, Modality="CT", StudyDescription="",
+                       SeriesDescription="", ProtocolName="", BodyPartExamined="ABDOMEN")
+        assert RISK_FACE not in _risks(src)
+
     def test_encapsulated_pdf_triggers_risk(self, tmp_path: Path) -> None:
         src = _variant(tmp_path, SOPClassUID=_ENCAPSULATED_PDF_SOP)
         assert RISK_ENCAPSULATED in _risks(src)

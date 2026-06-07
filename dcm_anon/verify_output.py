@@ -65,12 +65,15 @@ INDEPENDENT_PHI_TAGS: Final[tuple[tuple[int, int, str, str], ...]] = (
 )
 
 
-# Acceptable cleaned values — emitted by dcm-anon for Z (zero/blank) and D
-# (dummy placeholder) actions. Anything else is treated as a residual.
+# Acceptable cleaned values — restricted to the EXACT placeholders dcm-anon
+# emits for its Z (zero/blank) and D actions (see phi_table.PLACEHOLDERS) plus
+# structurally-empty values. Free-text words like "ANONYMOUS" / "REMOVED" were
+# removed deliberately: the tool never writes them, so accepting them could only
+# mask a real residual value that happens to read that way. A tighter accept-set
+# means the independent scan errs toward flagging, not toward a false green.
 _CLEAN_PLACEHOLDERS: Final = frozenset(
     {
-        "", " ", "ANON", "ANONYMOUS", "0", "0000", "00000000", "19000101",
-        "000000.000000", "REMOVED",
+        "", " ", "ANON", "0", "0000", "00000000", "19000101", "000000.000000",
     }
 )
 
@@ -222,6 +225,8 @@ def _value_is_clean(raw_value: object, label: str) -> tuple[bool, str]:
 def _scan_metadata(
     ds: Dataset,
     file_path: Path,
+    *,
+    dates_retained: bool = False,
 ) -> list[Residual]:
     """Scan a dataset against the independent PHI tag list.
 
@@ -229,9 +234,16 @@ def _scan_metadata(
     sequences (e.g. ``RequestAttributesSequence``, ``OriginalAttributesSequence``)
     is detected. Without this, a manifest could report ``passed=True`` while
     PHI persists in nested datasets.
+
+    When ``dates_retained`` is set, date-category tags ("(C)") are intentionally
+    present (shifted by the Retain-Modified-Dates option) and are NOT counted as
+    residuals; every non-date identifier is still checked, so independence over
+    names / IDs / institutions is unaffected.
     """
     findings: list[Residual] = []
     for group, element, label, hipaa in INDEPENDENT_PHI_TAGS:
+        if dates_retained and hipaa.startswith("(C)"):
+            continue
         tag = (group, element)
         if tag not in ds:
             continue
@@ -252,7 +264,7 @@ def _scan_metadata(
             continue
         for item in elem.value:
             if isinstance(item, Dataset):
-                findings.extend(_scan_metadata(item, file_path))
+                findings.extend(_scan_metadata(item, file_path, dates_retained=dates_retained))
     return findings
 
 
@@ -331,6 +343,7 @@ def scan_outputs(
     sample_size: int | None = None,
     pixel_ocr: bool = False,
     strict_ocr: bool = True,
+    dates_retained: bool = False,
 ) -> VerificationResult:
     """Independently scan a directory of anonymized DICOMs for PHI residuals.
 
@@ -385,7 +398,7 @@ def scan_outputs(
         except Exception:
             continue
         files_scanned += 1
-        residuals.extend(_scan_metadata(ds, path))
+        residuals.extend(_scan_metadata(ds, path, dates_retained=dates_retained))
         if pixel_ocr and pixel_available:
             try:
                 residuals.extend(_scan_pixels(ds, path, pytesseract_mod))

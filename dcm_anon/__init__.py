@@ -13,6 +13,7 @@ from dcm_anon.audit import (
     render_markdown_report,
 )
 from dcm_anon.cli import main
+from dcm_anon.dateshift import shift_dates
 from dcm_anon.manifest import (
     ComplianceManifest,
     build_manifest,
@@ -57,5 +58,6 @@ __all__ = [
     "render_markdown",
     "render_markdown_report",
     "scan_outputs",
+    "shift_dates",
     "verify_manifest",
 ]

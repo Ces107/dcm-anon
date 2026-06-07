@@ -42,6 +42,8 @@ class AnonymizationConfig:
     allow_sr: bool = False
     scrub_sr: bool = False
     sr_profile: str = "default"
+    date_shift: bool = False
+    date_shift_max_days: int = 365
     progress_cb: ProgressCallback | None = None
     registry: ActionRegistry = field(default_factory=lambda: DEFAULT_REGISTRY)
 
@@ -73,10 +75,17 @@ def _apply_point_actions(
     keep: TagSet,
     mapper: UIDMapper,
     registry: ActionRegistry,
+    *,
+    preserve_dates: bool = False,
 ) -> list[str]:
     touched: list[str] = []
     for tag, action in PHI_TAGS.items():
         if tag in keep or tag not in ds:
+            continue
+        # With date-shift active, DA/DT elements are retained here and shifted
+        # by a per-patient offset in a later pass (PS3.15 Retain Modified Dates),
+        # so the longitudinal time axis survives instead of being blanked.
+        if preserve_dates and ds[tag].VR in ("DA", "DT"):
             continue
         registry[action](ds, tag, mapper)
         touched.append(_format_touch(tag, action.value))
@@ -146,6 +155,7 @@ def _recurse_into_sequences(
     registry: ActionRegistry,
     *,
     keep_private: bool = False,
+    preserve_dates: bool = False,
 ) -> list[str]:
     touched: list[str] = []
     for elem in ds:
@@ -153,7 +163,10 @@ def _recurse_into_sequences(
             continue
         for item in elem.value:
             touched.extend(
-                _scrub_dataset(item, mapper, keep, registry, keep_private=keep_private)
+                _scrub_dataset(
+                    item, mapper, keep, registry,
+                    keep_private=keep_private, preserve_dates=preserve_dates,
+                )
             )
     return touched
 
@@ -165,17 +178,22 @@ def _scrub_dataset(
     registry: ActionRegistry = DEFAULT_REGISTRY,
     *,
     keep_private: bool = False,
+    preserve_dates: bool = False,
 ) -> list[str]:
     """Apply known PHI_TAGS actions, sweep private + unknown person-names, and
     recurse into nested Sequence items. Deny-by-default: anything private or any
-    PN VR is removed/blanked unless explicitly kept."""
-    touched = _apply_point_actions(ds, keep_tags, mapper, registry)
+    PN VR is removed/blanked unless explicitly kept. With ``preserve_dates`` the
+    DA/DT elements are left in place for the later per-patient date-shift pass."""
+    touched = _apply_point_actions(ds, keep_tags, mapper, registry, preserve_dates=preserve_dates)
     touched.extend(_scrub_curve_overlay_ranges(ds, keep_tags))
     if not keep_private:
         touched.extend(_strip_private_elements(ds, keep_tags))
     touched.extend(_scrub_unknown_person_names(ds, keep_tags))
     touched.extend(
-        _recurse_into_sequences(ds, keep_tags, mapper, registry, keep_private=keep_private)
+        _recurse_into_sequences(
+            ds, keep_tags, mapper, registry,
+            keep_private=keep_private, preserve_dates=preserve_dates,
+        )
     )
     return touched
 
@@ -244,11 +262,21 @@ def anonymize_file(
     allow_sr: bool = False,
     scrub_sr: bool = False,
     sr_profile: str = "default",
+    date_shift: bool = False,
+    date_shift_max_days: int = 365,
 ) -> AuditRecord:
     """Anonymize a single DICOM file and return its audit record."""
     keep = keep_tags if keep_tags is not None else frozenset()
+    if date_shift and not mapper.salt:
+        raise ValueError(
+            "date_shift requires a salt: the per-patient offset must be "
+            "deterministic so a patient's studies stay aligned across files/runs."
+        )
     ds = dcmread(src)
     original_sop = str(ds.SOPInstanceUID) if hasattr(ds, "SOPInstanceUID") else None
+    # Capture the patient key BEFORE scrubbing rewrites PatientID/PatientName,
+    # so the date offset is keyed to the real patient (deterministic per person).
+    patient_key = str(getattr(ds, "PatientID", "") or getattr(ds, "PatientName", "") or "")
 
     # Fail-closed risk detection on the ORIGINAL object (before scrubbing removes
     # the modality/body-part signals). These are channels a header de-identifier
@@ -264,9 +292,19 @@ def anonymize_file(
         allow_sr=allow_sr,
     )
 
-    touched = _scrub_dataset(ds, mapper, keep, registry, keep_private=keep_private)
+    touched = _scrub_dataset(
+        ds, mapper, keep, registry, keep_private=keep_private, preserve_dates=date_shift,
+    )
     _maintain_file_meta_consistency(ds, original_sop, mapper)
     touched.extend(_scrub_file_meta(ds))
+
+    # Per-patient date shift (PS3.15 Retain Modified Dates). Runs AFTER the scrub
+    # left the DA/DT elements in place (preserve_dates) and moves every calendar
+    # date by one deterministic per-patient offset, preserving inter-study gaps.
+    if date_shift:
+        from dcm_anon.dateshift import shift_dates
+        offset = mapper.date_offset_days(patient_key, date_shift_max_days)
+        touched.extend(shift_dates(ds, offset))
 
     # SR content-tree pass (free-text / person-names / dates / UIDREFs inside
     # ContentSequence) on the SAME dataset + SAME UID map. Opt-in via --scrub-sr;
@@ -283,9 +321,19 @@ def anonymize_file(
     # action log; they are verifiable on the output object and in the manifest.
     # Claim Clean Structured Content (113104) ONLY when the SR pass actually ran.
     from dcm_anon._version import __version__ as _tool_version
-    from dcm_anon.provenance import CLEAN_STRUCTURED_CONTENT, write_deid_provenance
-    sr_codes = [CLEAN_STRUCTURED_CONTENT] if sr_touched else None
-    write_deid_provenance(ds, _tool_version, keep_private=keep_private, extra_codes=sr_codes)
+    from dcm_anon.provenance import (
+        CLEAN_STRUCTURED_CONTENT,
+        RETAIN_MODIFIED_DATES,
+        write_deid_provenance,
+    )
+    extra_codes = []
+    if sr_touched:
+        extra_codes.append(CLEAN_STRUCTURED_CONTENT)
+    if date_shift:
+        extra_codes.append(RETAIN_MODIFIED_DATES)
+    write_deid_provenance(
+        ds, _tool_version, keep_private=keep_private, extra_codes=extra_codes or None,
+    )
 
     output_path: str | None
     if dry_run:
@@ -329,6 +377,8 @@ def anonymize_path(
     allow_sr: bool = False,
     scrub_sr: bool = False,
     sr_profile: str = "default",
+    date_shift: bool = False,
+    date_shift_max_days: int = 365,
     progress_cb: ProgressCallback | None = None,
     config: AnonymizationConfig | None = None,
 ) -> AuditSummary:
@@ -349,6 +399,8 @@ def anonymize_path(
         allow_sr=allow_sr,
         scrub_sr=scrub_sr,
         sr_profile=sr_profile,
+        date_shift=date_shift,
+        date_shift_max_days=date_shift_max_days,
         progress_cb=progress_cb,
     )
 
@@ -373,6 +425,8 @@ def anonymize_path(
                 allow_sr=cfg.allow_sr,
                 scrub_sr=cfg.scrub_sr,
                 sr_profile=cfg.sr_profile,
+                date_shift=cfg.date_shift,
+                date_shift_max_days=cfg.date_shift_max_days,
             ))
         except Exception as exc:
             err = ProcessingError(

@@ -4,6 +4,61 @@ Changelog for dcm-anon. Format follows [Keep a Changelog](https://keepachangelog
 
 ---
 
+## [0.7.0] - 2026-06-07
+
+Minor release. Closes the largest functional gap for the declared audience
+(longitudinal multi-hospital cohorts) and hardens two safety-critical paths that
+a previous keyword-only heuristic could slip through. Guiding principle is
+unchanged: every easy-to-verify claim must be exactly true, because it is what
+earns trust in the hard-to-verify ones.
+
+### Added
+- **Deterministic per-patient date shifting (`--date-shift`).** PS3.15 Retain
+  Longitudinal Temporal Information — Modified Dates Option (CID 7050 code
+  113107). Every DA/DT value (recursing into sequences) is moved by a single
+  per-patient offset derived by HMAC-SHA256 from `--salt`, so a patient's
+  studies stay exactly the same number of days apart while the absolute calendar
+  position is hidden — the property a longitudinal cohort needs and that date
+  *removal* destroyed. Requires `--salt`; window is `--date-shift-max-days`
+  (default ±365). Provenance code 113107 is written so the choice is auditable.
+  Explicitly **not** HIPAA Safe Harbor (which mandates date removal); for use
+  under a GDPR/pseudonymous regime only. New module `dcm_anon/dateshift.py`;
+  public API `shift_dates`.
+- The independent verifier learns about retained dates (`dates_retained=`): when
+  `--date-shift` ran it no longer flags the intentionally-shifted dates, while
+  still catching every non-date identifier — independence over names / IDs /
+  institutions is unchanged.
+- `tests/test_dateshift.py` and new safety-gate / verifier cases.
+
+### Changed
+- **Recognizable-face gate is now genuinely fail-closed.** It previously fired
+  only when an *English* keyword (HEAD/BRAIN/…) matched the description, so a
+  cranial CT/MR with a blank, coded, or non-English description passed — a false
+  negative in a safety gate. It now fires on any face-capable modality
+  (CT/MR/PET/NM) **unless** there is positive evidence of a non-cranial body
+  part (an accent-normalised, multilingual EN/ES/FR/DE/IT/PT match). Ambiguity
+  resolves to risk. Clear it as before with `--accept-face-risk`.
+- **Independent verifier accept-set tightened.** Free-text words the tool never
+  emits (`ANONYMOUS`, `REMOVED`) were dropped from the "clean value" set: they
+  could only ever mask a real residual that happened to read that way. The set
+  is now restricted to the exact placeholders `dcm_anon` writes plus
+  structurally-empty values, so the scan errs toward flagging, not toward a
+  false green.
+
+### Fixed
+- **README test count is now exact and CI-enforced.** The stale "197 tests"
+  claim is replaced with the real test-function count, and
+  `tests/test_version_coherence.py` fails the build if the README number ever
+  drifts from the suite again. The honesty pitch starts with the easy number.
+- README opening now states plainly what the tool does and does **not** buy
+  (it does the technical de-identification and the auditable evidence of it; it
+  does not establish your Art. 9(2) lawful basis — no tool can), removing the
+  apparent contradiction between the CNIL framing and the disclaimer.
+- Landing page no longer quotes firm prices for a managed tier that is not yet
+  purchasable; pricing will be published when the tier and its DPA ship.
+
+---
+
 ## [0.6.1] - 2026-06-01
 
 Patch release. Compliance-citation correctness, independent-verifier test
